@@ -21,8 +21,10 @@ In **Settings → Secrets and variables → Actions**, add:
 - `WINDOWS_ESD_URL` — a direct HTTPS download URL for your licensed ARM64 ESD.
 - `WINDOWS_ESD_SHA256` — optional SHA-256 checksum for that file.
 
-The URL must remain valid while the workflow downloads the ESD. The workflow
-does not retrieve Windows installation media from third-party mirrors.
+The URL must remain valid while the workflow downloads the ESD. Google Drive
+links are supported; the downloader follows Drive's large-file confirmation
+page and verifies that the response is a WIM/ESD image. The workflow does not
+retrieve Windows installation media from third-party mirrors.
 
 ## Build the files
 

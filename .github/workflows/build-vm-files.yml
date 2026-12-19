@@ -47,6 +47,7 @@ jobs:
         env:
           WINDOWS_ESD_URL: ${{ secrets.WINDOWS_ESD_URL }}
           WINDOWS_ESD_SHA256: ${{ secrets.WINDOWS_ESD_SHA256 }}
+          WINDOWS_ESD_OUTPUT: WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd
         run: |
           if [[ -z "$WINDOWS_ESD_URL" ]]; then
             echo "::error::Add the direct HTTPS URL for your licensed Windows 11 ARM64 ESD as the WINDOWS_ESD_URL repository secret."
@@ -57,16 +58,9 @@ jobs:
             *) echo "::error::WINDOWS_ESD_URL must use HTTPS."; exit 1 ;;
           esac
           echo "::add-mask::$WINDOWS_ESD_URL"
-          mkdir -p WindowsiOS/work/downloads
-          curl --fail --location --retry 3 --silent --show-error \
-            --output WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd \
-            "$WINDOWS_ESD_URL"
+          python3 scripts/download_windows_esd.py
           if [[ -n "$WINDOWS_ESD_SHA256" ]]; then
             echo "$WINDOWS_ESD_SHA256  WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd" | shasum -a 256 -c
-          fi
-          if [[ "$(stat -f %z WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd)" -lt 1000000000 ]]; then
-            echo "::error::The downloaded file is too small to be the expected Windows 11 ARM64 ESD."
-            exit 1
           fi
 
       - name: Verify firmware tools
