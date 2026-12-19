@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Download a Windows ESD, following Google Drive's large-file confirmation."""
 
+import hashlib
 import http.cookiejar
 import os
 import re
@@ -40,23 +41,44 @@ def _confirmed_url(url: str, token: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
-def _request(opener, url: str):
+def _request(opener, url: str, allow_http: bool):
     response = opener.open(
         Request(url, headers={"User-Agent": "Mozilla/5.0"}),
         timeout=120,
     )
-    if urlsplit(response.geturl()).scheme != "https":
+    scheme = urlsplit(response.geturl()).scheme
+    if scheme != "https" and not (allow_http and scheme == "http"):
         response.close()
-        raise DownloadError("The download redirected to a non-HTTPS URL.")
+        raise DownloadError("The download redirected to an unsupported URL scheme.")
     return response
 
 
-def download_esd(url: str, output: Path) -> None:
-    if urlsplit(url).scheme != "https":
-        raise DownloadError("WINDOWS_ESD_URL must use HTTPS.")
+def _write_wim(response, prefix: bytes, output: Path, digest) -> None:
+    with output.open("wb") as destination:
+        destination.write(prefix)
+        digest.update(prefix)
+        while chunk := response.read(8 * 1024 * 1024):
+            destination.write(chunk)
+            digest.update(chunk)
 
+
+def download_esd(url: str, output: Path, expected_sha256: str | None = None) -> None:
+    scheme = urlsplit(url).scheme
+    if scheme not in {"https", "http"}:
+        raise DownloadError("WINDOWS_ESD_URL must use HTTP or HTTPS.")
+
+    expected_sha256 = (expected_sha256 or "").strip().lower()
+    if expected_sha256 and not re.fullmatch(r"[a-f0-9]{64}", expected_sha256):
+        raise DownloadError("WINDOWS_ESD_SHA256 must be a 64-character hexadecimal SHA-256.")
+    if scheme == "http" and not expected_sha256:
+        raise DownloadError(
+            "HTTP downloads require WINDOWS_ESD_SHA256 from a trusted source."
+        )
+
+    allow_http = scheme == "http"
     cookies = http.cookiejar.CookieJar()
     opener = build_opener(HTTPCookieProcessor(cookies))
+    digest = hashlib.sha256()
     output.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{output.name}.",
@@ -68,7 +90,7 @@ def download_esd(url: str, output: Path) -> None:
 
     try:
         try:
-            response = _request(opener, url)
+            response = _request(opener, url, allow_http)
         except HTTPError as error:
             raise DownloadError(f"Download server returned HTTP {error.code}.") from None
         except URLError as error:
@@ -87,7 +109,11 @@ def download_esd(url: str, output: Path) -> None:
 
             if confirm is not None:
                 try:
-                    response = _request(opener, _confirmed_url(confirmed_url, confirm))
+                    response = _request(
+                        opener,
+                        _confirmed_url(confirmed_url, confirm),
+                        allow_http,
+                    )
                 except HTTPError as error:
                     raise DownloadError(
                         f"Google Drive confirmation returned HTTP {error.code}."
@@ -103,21 +129,19 @@ def download_esd(url: str, output: Path) -> None:
                             "Google Drive did not return an ESD after its confirmation page. "
                             "Check that the file is shared for download."
                         )
-                    with temporary_path.open("wb") as destination:
-                        destination.write(prefix)
-                        while chunk := response.read(8 * 1024 * 1024):
-                            destination.write(chunk)
+                    _write_wim(response, prefix, temporary_path, digest)
             elif prefix == WIM_MAGIC:
-                with temporary_path.open("wb") as destination:
-                    destination.write(prefix)
-                    while chunk := response.read(8 * 1024 * 1024):
-                        destination.write(chunk)
+                _write_wim(response, prefix, temporary_path, digest)
             else:
                 raise DownloadError(
                     "The URL returned a page instead of a Windows ESD. "
                     "Check that the file is shared for download."
                 )
 
+        if expected_sha256 and digest.hexdigest() != expected_sha256:
+            raise DownloadError(
+                "The downloaded file's SHA-256 does not match WINDOWS_ESD_SHA256."
+            )
         os.replace(temporary_path, output)
     finally:
         temporary_path.unlink(missing_ok=True)
@@ -132,7 +156,7 @@ def main() -> None:
         )
     )
     try:
-        download_esd(url, output)
+        download_esd(url, output, os.environ.get("WINDOWS_ESD_SHA256"))
     except DownloadError as error:
         raise SystemExit(str(error)) from None
 

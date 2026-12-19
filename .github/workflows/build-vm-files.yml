@@ -50,18 +50,21 @@ jobs:
           WINDOWS_ESD_OUTPUT: WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd
         run: |
           if [[ -z "$WINDOWS_ESD_URL" ]]; then
-            echo "::error::Add the direct HTTPS URL for your licensed Windows 11 ARM64 ESD as the WINDOWS_ESD_URL repository secret."
+            echo "::error::Add the download URL for your licensed Windows 11 ARM64 ESD as the WINDOWS_ESD_URL repository secret."
             exit 1
           fi
           case "$WINDOWS_ESD_URL" in
             https://*) ;;
-            *) echo "::error::WINDOWS_ESD_URL must use HTTPS."; exit 1 ;;
+            http://*)
+              if [[ -z "$WINDOWS_ESD_SHA256" ]]; then
+                echo "::error::HTTP downloads require WINDOWS_ESD_SHA256 from a trusted source."
+                exit 1
+              fi
+              ;;
+            *) echo "::error::WINDOWS_ESD_URL must use HTTP or HTTPS."; exit 1 ;;
           esac
           echo "::add-mask::$WINDOWS_ESD_URL"
           python3 scripts/download_windows_esd.py
-          if [[ -n "$WINDOWS_ESD_SHA256" ]]; then
-            echo "$WINDOWS_ESD_SHA256  WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd" | shasum -a 256 -c
-          fi
 
       - name: Verify firmware tools
         run: |

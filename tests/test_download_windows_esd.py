@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import unittest
 from http.cookiejar import Cookie
@@ -94,6 +95,30 @@ class DownloadWindowsESDTests(unittest.TestCase):
                 with self.assertRaises(downloader.DownloadError):
                     downloader.download_esd(source_url, output)
             self.assertFalse(output.exists())
+
+    def test_http_download_requires_sha256(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "windows.esd"
+            with self.assertRaisesRegex(downloader.DownloadError, "require WINDOWS_ESD_SHA256"):
+                downloader.download_esd("http://example.test/windows.esd", output)
+
+    def test_http_download_requires_matching_sha256(self):
+        source_url = "http://example.test/windows.esd"
+        wim = downloader.WIM_MAGIC + b"test ESD payload"
+        opener_bad = Opener([Response(wim, source_url)])
+        opener_good = Opener([Response(wim, source_url)])
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "windows.esd"
+            with patch.object(downloader, "build_opener", side_effect=[opener_bad, opener_good]), patch.object(
+                downloader.http.cookiejar, "CookieJar", return_value=[]
+            ):
+                with self.assertRaisesRegex(downloader.DownloadError, "SHA-256 does not match"):
+                    downloader.download_esd(source_url, output, "0" * 64)
+                self.assertFalse(output.exists())
+
+                downloader.download_esd(source_url, output, hashlib.sha256(wim).hexdigest())
+                self.assertEqual(output.read_bytes(), wim)
 
 
 if __name__ == "__main__":
