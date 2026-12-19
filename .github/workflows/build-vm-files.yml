@@ -90,10 +90,13 @@ jobs:
           test -s work/code.fd
           test -s work/vars_clean.fd
           test -s work/windows11.hvsparse
+          test -s work/windows11_arm64_installer.iso
           mkdir -p work/output
+          mkdir -p work/output-iso
           cp work/code.fd work/output/code.fd
           cp work/vars_clean.fd work/output/vars.fd
           cp work/windows11.hvsparse work/output/windows11.hvsparse
+          cp work/windows11_arm64_installer.iso work/output-iso/windows11_arm64_installer.iso
           python3 - <<'PY'
           import struct
           from pathlib import Path
@@ -117,3 +120,12 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 1
+
+      - name: Upload bootable Windows 11 ARM64 installer ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows11-ARM64-Installer
+          path: WindowsiOS/work/output-iso/windows11_arm64_installer.iso
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

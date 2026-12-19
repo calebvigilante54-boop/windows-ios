@@ -9,10 +9,12 @@ This private repository builds the three runtime files used by
 
 The workflow checks out the public WindowsiOS source, provisions the Windows
 disk from a licensed Microsoft Windows 11 24H2 ARM64 ESD, and uploads the
-results as a short-lived private Actions artifact. It keeps Windows Defender,
-Windows Update, and SmartScreen enabled; it does not run the optional
-security-reducing lite optimizer. Generated files and Windows installation
-media are not committed to this repository.
+results as short-lived private Actions artifacts. It also creates a UEFI-bootable
+ARM64 installer ISO. The ISO boots the custom WinPE installer and automatically
+applies Windows 11 Pro; it is separate from the preinstalled WindowsiOS VM disk.
+The workflow keeps Windows Defender, Windows Update, and SmartScreen enabled; it
+does not run the optional security-reducing lite optimizer. Generated files and
+Windows installation media are not committed to this repository.
 
 ## Set up the ESD secret
 
@@ -34,7 +36,8 @@ installation media from third-party mirrors.
 Open **Actions → Build Windows VM files → Run workflow**. The build runs on an
 Apple Silicon macOS runner and may take several hours. Download the
 `WindowsiOS-VM-files` artifact and place all three files in
-`Documents/Machines/Win11` in the WindowsiOS app's container.
+`Documents/Machines/Win11` in the WindowsiOS app's container. The separate
+`Windows11-ARM64-Installer` artifact contains `windows11_arm64_installer.iso`.
 
-The artifact expires after three days. Keep it private: it contains a
-Windows installation image.
+Both artifacts expire after three days. Keep them private: they contain Windows
+installation media.
