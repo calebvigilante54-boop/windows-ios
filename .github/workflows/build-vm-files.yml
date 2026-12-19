@@ -41,7 +41,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install libslirp pkg-config qemu wimlib python
+          brew install libslirp pkg-config qemu wimlib xorriso python
 
       - name: Download licensed Windows ARM64 ESD
         env:
