@@ -1,0 +1,35 @@
+# WindowsiOS VM file builder
+
+This private repository builds the three runtime files used by
+[WindowsiOS](https://github.com/calebvigilante54-boop/WindowsiOS):
+
+- `windows11.hvsparse` — the Windows 11 ARM64 virtual disk
+- `code.fd` — EDK2 UEFI firmware
+- `vars.fd` — initialized UEFI NVRAM with Windows Boot Manager
+
+The workflow checks out the public WindowsiOS source, provisions the Windows
+disk from a licensed Microsoft Windows 11 24H2 ARM64 ESD, and uploads the
+results as a short-lived private Actions artifact. It keeps Windows Defender,
+Windows Update, and SmartScreen enabled; it does not run the optional
+security-reducing lite optimizer. Generated files and Windows installation
+media are not committed to this repository.
+
+## Set up the ESD secret
+
+In **Settings → Secrets and variables → Actions**, add:
+
+- `WINDOWS_ESD_URL` — a direct HTTPS download URL for your licensed ARM64 ESD.
+- `WINDOWS_ESD_SHA256` — optional SHA-256 checksum for that file.
+
+The URL must remain valid while the workflow downloads the ESD. The workflow
+does not retrieve Windows installation media from third-party mirrors.
+
+## Build the files
+
+Open **Actions → Build Windows VM files → Run workflow**. The build runs on an
+Apple Silicon macOS runner and may take several hours. Download the
+`WindowsiOS-VM-files` artifact and place all three files in
+`Documents/Machines/Win11` in the WindowsiOS app's container.
+
+The artifact expires after three days. Keep it private: it contains a
+Windows installation image.

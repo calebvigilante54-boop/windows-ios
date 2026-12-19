@@ -1,0 +1,122 @@
+name: Build Windows VM files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Provision Windows 11 ARM64 files
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Require this repository to remain private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          is_private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')"
+          if [[ "$is_private" != "true" ]]; then
+            echo "::error::This workflow handles a Windows installation image and only runs in a private repository."
+            exit 1
+          fi
+
+      - name: Check out build configuration
+        uses: actions/checkout@v4
+
+      - name: Check out WindowsiOS source
+        uses: actions/checkout@v4
+        with:
+          repository: calebvigilante54-boop/WindowsiOS
+          ref: main
+          path: WindowsiOS
+
+      - name: Check Apple Silicon runner
+        run: |
+          if [[ "$(uname -m)" != "arm64" ]]; then
+            echo "::error::WindowsiOS provisioning requires an Apple Silicon macOS runner."
+            exit 1
+          fi
+
+      - name: Install build tools
+        run: |
+          brew install libslirp pkg-config qemu wimlib python
+
+      - name: Download licensed Windows ARM64 ESD
+        env:
+          WINDOWS_ESD_URL: ${{ secrets.WINDOWS_ESD_URL }}
+          WINDOWS_ESD_SHA256: ${{ secrets.WINDOWS_ESD_SHA256 }}
+        run: |
+          if [[ -z "$WINDOWS_ESD_URL" ]]; then
+            echo "::error::Add the direct HTTPS URL for your licensed Windows 11 ARM64 ESD as the WINDOWS_ESD_URL repository secret."
+            exit 1
+          fi
+          case "$WINDOWS_ESD_URL" in
+            https://*) ;;
+            *) echo "::error::WINDOWS_ESD_URL must use HTTPS."; exit 1 ;;
+          esac
+          echo "::add-mask::$WINDOWS_ESD_URL"
+          mkdir -p WindowsiOS/work/downloads
+          curl --fail --location --retry 3 --silent --show-error \
+            --output WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd \
+            "$WINDOWS_ESD_URL"
+          if [[ -n "$WINDOWS_ESD_SHA256" ]]; then
+            echo "$WINDOWS_ESD_SHA256  WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd" | shasum -a 256 -c
+          fi
+          if [[ "$(stat -f %z WindowsiOS/work/downloads/Win11_24H2_ARM64_en-us.esd)" -lt 1000000000 ]]; then
+            echo "::error::The downloaded file is too small to be the expected Windows 11 ARM64 ESD."
+            exit 1
+          fi
+
+      - name: Verify firmware tools
+        run: |
+          test -s /opt/homebrew/share/qemu/edk2-aarch64-code.fd
+          test -s /opt/homebrew/share/qemu/edk2-arm-vars.fd
+          test -x /opt/homebrew/bin/wimlib-imagex
+
+      - name: Build VM and sparse-image tools; run engine tests
+        working-directory: WindowsiOS
+        run: make -j4 all test-core
+
+      - name: Provision Windows 11 ARM64
+        working-directory: WindowsiOS
+        run: python3 scripts/provision_windows_arm64.py
+
+      - name: Pack image without disabling Windows protections
+        working-directory: WindowsiOS
+        run: ./build/hvsparse pack work/windows11.img work/windows11.hvsparse
+
+      - name: Prepare and validate output files
+        working-directory: WindowsiOS
+        run: |
+          test -s work/code.fd
+          test -s work/vars_clean.fd
+          test -s work/windows11.hvsparse
+          mkdir -p work/output
+          cp work/code.fd work/output/code.fd
+          cp work/vars_clean.fd work/output/vars.fd
+          cp work/windows11.hvsparse work/output/windows11.hvsparse
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+
+          image = Path("work/output/windows11.hvsparse")
+          with image.open("rb") as f:
+              header = f.read(16)
+          if len(header) != 16 or header[:8] != b"HVSPARSE":
+              raise SystemExit("Invalid HVSPARSE image header")
+          logical_size = struct.unpack("<Q", header[8:])[0]
+          if logical_size != 32 * 1024**3:
+              raise SystemExit(f"Unexpected virtual disk size: {logical_size} bytes")
+          print(f"Validated {image.name}: {logical_size} logical bytes")
+          PY
+
+      - name: Upload private Windows VM files
+        uses: actions/upload-artifact@v4
+        with:
+          name: WindowsiOS-VM-files
+          path: WindowsiOS/work/output/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
